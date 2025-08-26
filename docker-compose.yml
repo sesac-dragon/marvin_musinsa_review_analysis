@@ -1,0 +1,113 @@
+services:
+  db:
+    image: mariadb:11
+    container_name: musinsa-db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpw}
+      MYSQL_DATABASE: ${MYSQL_DB:-review_analysis}
+      MYSQL_USER: ${MYSQL_USER:-appuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-apppass}
+      TZ: Asia/Seoul
+    ports:
+      - "3307:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro  # DB 초기화 스크립트 추가
+
+    healthcheck:
+      test: ["CMD-SHELL", "mariadb -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: ./dashboard/Dockerfile
+    container_name: musinsa-dashboard
+    ports:
+      - "8501:8501"
+    environment:
+      MYSQL_HOST: ${MYSQL_HOST:-musinsa-db}
+      MYSQL_PORT: ${MYSQL_PORT:-3306}
+      MYSQL_USER: ${MYSQL_USER:-appuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-apppass}
+      MYSQL_DB: ${MYSQL_DB:-review_analysis}
+      DASHBOARD_DAYS: ${DASHBOARD_DAYS:-30}
+      DASHBOARD_LOGO: ${DASHBOARD_LOGO:-}
+      TZ: Asia/Seoul
+    volumes:
+      - ./dashboard/assets:/app/dashboard/assets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  crawler:
+    build:
+      context: .
+      dockerfile: ./crawler/Dockerfile
+    container_name: musinsa-crawler
+    restart: always
+    command: ["python", "-u", "crawler/schedule_crawler.py"]
+    environment:
+      MYSQL_HOST: ${MYSQL_HOST:-musinsa-db}
+      MYSQL_PORT: ${MYSQL_PORT:-3306}
+      MYSQL_USER: ${MYSQL_USER:-appuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-apppass}
+      MYSQL_DB: ${MYSQL_DB:-review_analysis}
+      CRAWL_DAILY_TIMES: ${CRAWL_DAILY_TIMES:-10:00,22:00}
+      SKIP_CRAWL: ${SKIP_CRAWL:-0}
+      MUSINSA_COOKIE: ${MUSINSA_COOKIE:-}
+      TZ: Asia/Seoul
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # 수동 실행용 크롤러 (tools 프로파일)
+  crawler-manual:
+    build:
+      context: .
+      dockerfile: ./crawler/Dockerfile
+    container_name: musinsa-crawler-manual
+    profiles: ["tools"]
+    environment:
+      MYSQL_HOST: ${MYSQL_HOST:-musinsa-db}
+      MYSQL_PORT: ${MYSQL_PORT:-3306}
+      MYSQL_USER: ${MYSQL_USER:-appuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-apppass}
+      MYSQL_DB: ${MYSQL_DB:-review_analysis}
+      PAGE_SIZE: ${PAGE_SIZE:-50}
+      REQ_SLEEP: ${REQ_SLEEP:-0.20}
+      MUSINSA_COOKIE: ${MUSINSA_COOKIE:-}
+      SKIP_CRAWL: ${SKIP_CRAWL:-1}
+      TZ: Asia/Seoul
+    depends_on:
+      db:
+        condition: service_healthy
+
+  analyzer:
+    build:
+      context: .
+      dockerfile: ./analyzer/Dockerfile
+    container_name: musinsa-analyzer
+    profiles: ["tools"]
+    environment:
+      MYSQL_HOST: ${MYSQL_HOST:-musinsa-db}
+      MYSQL_PORT: ${MYSQL_PORT:-3306}
+      MYSQL_USER: ${MYSQL_USER:-appuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-apppass}
+      MYSQL_DB: ${MYSQL_DB:-review_analysis}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DRY_RUN_ANALYSIS: ${DRY_RUN_ANALYSIS:-1}
+      ANALYSIS_WINDOW_DAYS: ${ANALYSIS_WINDOW_DAYS:-30}
+      ANALYSIS_MAX_REVIEWS: ${ANALYSIS_MAX_REVIEWS:-400}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      TZ: Asia/Seoul
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:

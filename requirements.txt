@@ -1,0 +1,8 @@
+requests
+pymysql
+python-dotenv
+streamlit
+plotly
+pandas
+openai
+schedule>=1.2.0
